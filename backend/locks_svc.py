@@ -1,6 +1,8 @@
 """行级争用锁（审定发证互斥）。"""
 from __future__ import annotations
 
+import sqlite3
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -8,6 +10,34 @@ from auth import AuthHeader, require_dispatcher, require_user
 from db import connect, now_iso, write_audit
 
 router = APIRouter(tags=["locks"])
+
+AUDIT_CERT_MUTEX = "审计发证互斥"
+
+
+def stake_audit_cert_mutex(conn, user: str) -> str | None:
+    """占位键「审计发证互斥」：已被占位返回现持有人；否则为 user 占位并返回 None。
+
+    与发证同事务：事务回滚则占位同滚，不留野占位。并发撞键（主键冲突）时
+    回滚本事务并重读持有人，交由调用方走争用痕路径。
+    """
+    row = conn.execute(
+        "SELECT holder FROM row_locks WHERE lock_key=?", (AUDIT_CERT_MUTEX,)
+    ).fetchone()
+    if row:
+        return row["holder"]
+    try:
+        conn.execute(
+            """INSERT INTO row_locks(lock_key,holder,acquired_at,ttl_seconds)
+               VALUES (?,?,?,?)""",
+            (AUDIT_CERT_MUTEX, user, now_iso(), 300),
+        )
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        again = conn.execute(
+            "SELECT holder FROM row_locks WHERE lock_key=?", (AUDIT_CERT_MUTEX,)
+        ).fetchone()
+        return again["holder"] if again else "unknown"
+    return None
 
 
 class LockIn(BaseModel):

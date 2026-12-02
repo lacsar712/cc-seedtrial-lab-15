@@ -35,6 +35,7 @@ createApp({
     const locks = ref([]);
     const audits = ref([]);
     const history = ref([]);
+    const reconcile = ref(null);
     const seasonBoard = ref(null);
     const selectedSeason = ref(null);
     const molabInfo = ref({});
@@ -87,6 +88,7 @@ createApp({
       locks.value = (await api.get("/api/locks")).items;
       audits.value = (await api.get("/api/audit/logs")).items;
       history.value = (await api.get("/api/audit/history")).items;
+      reconcile.value = await api.get("/api/audit/reconcile");
       molabInfo.value = await api.get("/api/stubs/molecular_lab/");
       weatherInfo.value = await api.get("/api/stubs/weather_station/");
       if (selectedSeason.value) await loadSeasonBoard();
@@ -257,6 +259,7 @@ createApp({
       TABS, authed, user, tab, flash, flashErrFlag, canDispatch,
       overview, seasons, varieties, plots, traits, phenotypes, dusList, certificates,
       locks, audits, history, seasonBoard, selectedSeason, molabInfo, weatherInfo, stubMsg,
+      reconcile,
       lockKey, compareVarietyId, compareResult, matrixRows, coverageRows, fieldbook, readyQueue,
       loginForm, seasonForm, phenoForm, dusForm, certForm,
       doLogin, logout, refreshAll, loadPlots, loadPheno, loadSeasonBoard, formatMap, formatMeans,

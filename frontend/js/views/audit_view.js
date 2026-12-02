@@ -1,6 +1,18 @@
 export const auditView = `
 <section class="view" v-if="tab===7">
-  <header class="view-head"><h2>操作审计</h2><p class="muted">动作留痕与字段变更</p></header>
+  <header class="view-head"><h2>操作审计</h2><p class="muted">动作留痕与字段变更；审计落空则正式证同事务回滚</p></header>
+  <div class="panel" v-if="reconcile && reconcile.gaps && reconcile.gaps.length">
+    <h3>对账告警 · 审计空痕正式证已落</h3>
+    <p class="hint">下列正式证在审计册查无「正式审定发证」痕（假绿揭穿），须按事故单 seedtrial-15 复核。</p>
+    <table class="data-table">
+      <thead><tr><th>证号</th><th>原因</th></tr></thead>
+      <tbody>
+        <tr v-for="g in reconcile.gaps" :key="g.cert_no">
+          <td>{{ g.cert_no }}</td><td>{{ g.reason }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
   <div class="grid-2">
     <div class="panel">
       <h3>审计日志</h3>

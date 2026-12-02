@@ -36,3 +36,37 @@ def token(client):
 @pytest.fixture()
 def auth(token):
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture()
+def st_f15_audit_gap(client):
+    """夹具「审计空痕正式证已落」：正式证册落 formal 一行，审计册无对应痕（事故复现态）。"""
+    import json
+
+    import db as dbmod
+
+    spec = json.loads((ROOT / "fixtures" / "st_f15_audit_gap.json").read_text(encoding="utf-8"))
+    plant = spec["plant"]
+    with dbmod.connect() as conn:
+        season = conn.execute(
+            "SELECT id FROM trial_seasons WHERE code=?", (plant["season_code"],)
+        ).fetchone()
+        variety = conn.execute(
+            "SELECT id FROM varieties WHERE code=?", (plant["variety_code"],)
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO certificates(season_id,variety_id,dus_id,cert_no,cert_kind,conclusion,created_at,created_by)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (
+                season["id"],
+                variety["id"],
+                None,
+                plant["cert_no"],
+                plant["cert_kind"],
+                plant["conclusion"],
+                dbmod.now_iso(),
+                plant["created_by"],
+            ),
+        )
+        conn.commit()
+    return {**plant, "season_id": season["id"], "variety_id": variety["id"]}

@@ -4,9 +4,11 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from audit_svc import AuditSinkError, write_contention_trace, write_issuance_trace
 from auth import AuthHeader, require_dispatcher, require_user
 from db import connect, now_iso, sealed_dus_for_variety, write_audit
 from i18n_labels import decorate_cert_item
+from locks_svc import AUDIT_CERT_MUTEX, stake_audit_cert_mutex
 
 router = APIRouter(tags=["certificate"])
 
@@ -103,44 +105,54 @@ def promote_draft(body: PromoteIn, authorization: AuthHeader):
 
 @router.post("/api/certificates/post_formal")
 def post_formal(body: FormalCertIn, authorization: AuthHeader):
-    """正式发证：未封存 DUS 则整笔拒写，正式证零增。"""
+    """正式发证：未封存 DUS 则整笔拒写；审计落痕与正式证同事务，审计落空两边同滚。"""
     user = require_dispatcher(authorization)
     with connect() as conn:
         sealed = sealed_dus_for_variety(conn, body.season_id, body.variety_id)
         if not sealed:
             raise HTTPException(409, "未封存 DUS，禁止正式审定证回写")
+        holder = stake_audit_cert_mutex(conn, user)
+        if holder is not None:
+            # 未持锁方仅记审计争用痕，正式证位禁写
+            write_contention_trace(conn, user, AUDIT_CERT_MUTEX, holder)
+            conn.commit()
+            raise HTTPException(409, "审计发证互斥占位被持，未持锁方禁写正式证")
         before = conn.execute(
             """SELECT COUNT(*) c FROM certificates
                WHERE season_id=? AND variety_id=? AND cert_kind='formal'""",
             (body.season_id, body.variety_id),
         ).fetchone()["c"]
         cert_no = _next_cert_no(conn, body.season_id)
-        cur = conn.execute(
-            """INSERT INTO certificates(season_id,variety_id,dus_id,cert_no,cert_kind,conclusion,created_at,created_by)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (
-                body.season_id,
-                body.variety_id,
-                sealed["id"],
-                cert_no,
-                "formal",
-                body.conclusion,
-                now_iso(),
+        try:
+            cur = conn.execute(
+                """INSERT INTO certificates(season_id,variety_id,dus_id,cert_no,cert_kind,conclusion,created_at,created_by)
+                   VALUES (?,?,?,?,?,?,?,?)""",
+                (
+                    body.season_id,
+                    body.variety_id,
+                    sealed["id"],
+                    cert_no,
+                    "formal",
+                    body.conclusion,
+                    now_iso(),
+                    user,
+                ),
+            )
+            after = conn.execute(
+                """SELECT COUNT(*) c FROM certificates
+                   WHERE season_id=? AND variety_id=? AND cert_kind='formal'""",
+                (body.season_id, body.variety_id),
+            ).fetchone()["c"]
+            write_issuance_trace(
+                conn,
                 user,
-            ),
-        )
-        after = conn.execute(
-            """SELECT COUNT(*) c FROM certificates
-               WHERE season_id=? AND variety_id=? AND cert_kind='formal'""",
-            (body.season_id, body.variety_id),
-        ).fetchone()["c"]
-        write_audit(
-            conn,
-            user,
-            "正式审定发证",
-            cert_no,
-            {"before": before, "after": after, "dus_id": sealed["id"]},
-        )
+                cert_no,
+                {"before": before, "after": after, "dus_id": sealed["id"]},
+            )
+        except AuditSinkError as e:
+            # 审计落空 ⇒ 两边同败：正式证与互斥占位同事务回滚，正式证册零落笔
+            conn.rollback()
+            raise HTTPException(500, "审计落痕失败，正式证已同事务回滚") from e
         conn.commit()
     return {
         "id": cur.lastrowid,

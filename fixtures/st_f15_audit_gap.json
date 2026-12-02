@@ -1,0 +1,15 @@
+{
+  "incident": "seedtrial-15",
+  "chain": "审计失败正式证同事务回滚",
+  "fixture_name": "审计空痕正式证已落",
+  "story": "正式发证成功但审计未落痕：正式证册已落一行 formal，操作审计册查无「正式审定发证」痕，证书页映发证成功假绿。",
+  "plant": {
+    "season_code": "SQ-2025A",
+    "variety_code": "VN-RY-01",
+    "cert_no": "CERT-ST15-9001",
+    "cert_kind": "formal",
+    "conclusion": "审定通过（事故回放：审计空痕正式证已落）",
+    "created_by": "dispatcher",
+    "missing_audit_action": "正式审定发证"
+  }
+}
